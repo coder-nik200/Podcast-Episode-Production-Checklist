@@ -1,0 +1,22 @@
+# Compiled Windows executables and object files
+*.exe
+*.out
+*.obj
+*.o
+
+# Build directories (if using CMake, VS, etc.)
+build/
+out/
+Debug/
+Release/
+*.ilk
+
+# Data / episode files
+main
+episodes.dat
+episodes_ca3.dat
+# Or ignore all .dat files if none of them are source data:
+# *.dat
+*.pdb
+*.iobj
+*.ipdb

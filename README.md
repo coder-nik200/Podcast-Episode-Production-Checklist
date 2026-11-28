@@ -1,207 +1,235 @@
-# Podcast Episode Production Checklist
+# Prodcast Episode Production Checklist
 
-A console-based C++ application designed to manage podcast episode information and track the production checklist for each episode.
+A menu-driven C++ application for managing podcast episodes. This project is developed for **CAP455 – Object-Oriented Programming using C++ (MCA), Session 2026–27**.
 
-## About the Project
+The project is built in four phases. Each phase extends the same application instead of starting a new project. The current version includes the CA1, CA2 and CA3 features.
 
-The **Podcast Episode Production Checklist** is a minor project developed for **CAP455: Object-Oriented Programming using C++**.
+## Project information
 
-The application helps users maintain basic podcast episode records and view the production tasks associated with each episode. It uses object-oriented programming concepts such as classes, objects, encapsulation, static members, friend functions, pointers, references, and arrays of objects.
+| Detail           | Information                                    |
+| ---------------- | ---------------------------------------------- |
+| Project title    | Prodcast Episode Production Checklist          |
+| Course           | CAP455 – Object-Oriented Programming using C++ |
+| Programme        | MCA                                            |
+| Current phase    | CA3 – Reuse & Delete                           |
+| Covered units    | Units I–V                                      |
+| Language         | C++                                            |
+| Maximum episodes | 30                                             |
 
-This project is developed in multiple phases, with the current implementation focusing on **CA1: Design and Create**.
+## Project objective
 
-## Features
+The purpose of this project is to manage podcast episode information through a simple console application. A user can add, view, search, update and delete episodes. The program stores episode data in binary files, so records remain available after the application is closed and opened again.
 
-- Add new podcast episodes.
-- View all registered episodes.
-- View complete details of a selected episode.
-- View the production checklist for an episode.
-- Display the total number of registered episodes.
-- Prevent duplicate episode IDs.
-- Validate episode IDs and duration.
-- Validate basic recording date format.
-- Handle invalid numeric input.
-- Store up to 30 episodes during program execution.
+The application supports two episode formats:
 
-## Production Checklist
+- **Audio Episode:** stores an audio bitrate.
+- **Video Episode:** stores a video resolution.
 
-Each episode contains the following eight predefined production tasks:
+Both formats share common episode details such as ID, title, host, guest, duration and production status.
 
-1. Topic Research
-2. Script Preparation
-3. Guest Confirmation
-4. Recording Completed
-5. Audio Editing
-6. Thumbnail Preparation
-7. Final Review
-8. Publishing
+## Features implemented
 
-All checklist tasks are initially marked as **Pending**.
+### CA1 – Design and Create (Units I–II)
 
-> Note: In the current CA1 version, the checklist is read-only. Users cannot mark tasks as completed.
+- `Episode` entity class with data members for episode details.
+- Encapsulation using class access specifiers.
+- Static data member to track the number of episodes.
+- Inline getter functions.
+- Friend functions for stream input and output.
+- Array of object pointers and pointer-based access.
+- Use of the `this` pointer through class member operations where applicable.
+- String handling with `std::string`.
+- Input validation for IDs, names, duration and status.
+- Duplicate episode ID prevention.
+- In-memory Create and Read operations.
 
-## Technologies Used
+### CA2 – Persist and Search (Unit III)
 
-- **Language:** C++
-- **Compiler:** GCC / Clang
-- **Libraries:** iostream, string, limits
-- **Editor:** Visual Studio Code
-- **Version Control:** Git and GitHub
+- Default constructor.
+- Parameterized constructor with default arguments.
+- Copy constructor and copy assignment operator.
+- Constructor initializer lists.
+- Destructor.
+- File opening and closing using C++ file streams.
+- Binary file reading and writing.
+- Fixed-size records stored using a structure.
+- Sequential loading of saved records.
+- Random-access searching with `seekg()`.
+- Random-access updating with `seekp()`.
+- File-position functions `tellg()` and `tellp()`.
+- Data persistence between program runs.
 
-## Project Structure
+### CA3 – Reuse and Delete (Units IV–V)
+
+- Abstract base class named `Episode`.
+- Two derived classes: `AudioEpisode` and `VideoEpisode`.
+- Inheritance and function overriding.
+- Runtime polymorphism through base-class pointers and virtual functions.
+- Pure virtual functions and an abstract class.
+- Virtual destructor for safe deletion through a base pointer.
+- Overloaded stream operators `<<` and `>>`.
+- Overloaded comparison operators `==` and `<`.
+- Additional overloaded operators `+` and unary `!`.
+- Basic-to-class conversion through the `AudioEpisode` constructor.
+- Class-to-basic conversion through `operator int()`.
+- Dynamic object creation using `new` and memory release using `delete`.
+- Allocation failure checks using `new (nothrow)`.
+- Safe Update and Delete operations with user confirmation.
+- Derived-class data for audio bitrate and video resolution.
+
+## Menu options
+
+When the program runs, it displays the following menu:
+
+```text
+===== PRODCAST EPISODE PRODUCTION CHECKLIST =====
+1. Add Episode
+2. Display All Episodes
+3. Search Episode
+4. Update Episode
+5. Delete Episode
+6. Demonstrate Operators and Type Conversion
+7. File Pointer Information
+8. Exit
+```
+
+### How the operations work
+
+1. **Add Episode:** Enter a unique ID, select Audio or Video, and provide the episode details. The program validates the input and saves the record.
+2. **Display All Episodes:** Displays all stored episodes, including their format-specific information.
+3. **Search Episode:** Searches for an ID in the binary file using random file access.
+4. **Update Episode:** Finds an episode, asks for confirmation, accepts updated details and writes the updated record to the file.
+5. **Delete Episode:** Finds an episode, asks for confirmation, removes it and saves the remaining records.
+6. **Demonstrate Operators and Type Conversion:** Demonstrates the overloaded operators and the two conversion examples.
+7. **File Pointer Information:** Displays file positions using `tellg()`, `tellp()`, `seekg()` and `seekp()`.
+8. **Exit:** Closes the application and releases dynamically allocated objects.
+
+## Class structure
+
+```text
+                  Episode (Abstract Base Class)
+                         /          \
+                        /            \
+               AudioEpisode        VideoEpisode
+                - bitrate           - resolution
+```
+
+The `Episode` class stores the common details. `AudioEpisode` and `VideoEpisode` inherit those details and add their own format-specific data. The program stores pointers to the base class, allowing it to work with both derived types through runtime polymorphism.
+
+## File handling and data storage
+
+The application uses binary files to preserve records.
+
+- `src/episodes.dat` is the original CA2 data file.
+- `episodes_ca3.dat` is the file used by the CA3 version.
+- The CA3 file contains a header with a format marker, version and record count, followed by fixed-size episode records.
+- The original CA2 file is not overwritten.
+
+### Importing existing CA2 records
+
+When the CA3 data file does not exist, the program attempts to read the existing CA2 file at `src/episodes.dat`. Since the CA2 record format does not store whether an episode is audio or video, imported records are treated as audio episodes and assigned a default bitrate of 128 kbps. The imported records are then saved in the CA3 data file.
+
+Run the program from the **project root folder** so the relative data-file paths work correctly.
+
+## Technologies and C++ concepts
+
+- C++ and object-oriented programming
+- Classes and objects
+- Constructors and destructors
+- Encapsulation and inheritance
+- Operator overloading
+- Type conversion
+- Dynamic memory management
+- Virtual functions and polymorphism
+- File handling with `fstream`
+- Binary structures and file positioning
+
+## Project folder structure
 
 ```text
 Podcast-Episode-Production-Checklist/
-│
 ├── .vscode/
 │   └── tasks.json
-│
-├── main.cpp
-│
-├── README.md
-│
-└── .gitignore
+├── data/
+│   └── README.md
+├── docs/
+│   ├── CA3-implementation.md
+│   └── CA3-viva-notes.md
+├── src/
+│   ├── main.cpp
+│   └── episodes.dat
+├── tests/
+│   └── CA3-edge-case-table.md
+├── .gitignore
+└── README.md
 ```
 
-## Getting Started
+The program creates `episodes_ca3.dat` in the project root when it first saves CA3 data. This generated file is ignored by Git in the supplied `.gitignore`.
 
-### 1. Clone the Repository
+## How to compile and run
+
+Open a terminal in the project root folder.
+
+### macOS or Linux
 
 ```bash
-git clone https://github.com/coder-nik200/Podcast-Episode-Production-Checklist.git
+g++ -std=c++17 -Wall -Wextra -pedantic src/main.cpp -o prodcast
+./prodcast
 ```
 
-### 2. Navigate to the Project Directory
+### Using Clang
 
 ```bash
-cd Podcast-Episode-Production-Checklist
+clang++ -std=c++17 -Wall -Wextra -pedantic src/main.cpp -o prodcast
+./prodcast
 ```
 
-### 3. Compile the Program
-
-Using GCC:
+### Windows with MinGW
 
 ```bash
-g++ -std=c++11 main.cpp -o podcast-checklist
+g++ -std=c++17 -Wall -Wextra -pedantic src/main.cpp -o prodcast.exe
+prodcast.exe
 ```
 
-On macOS, you can also use Clang:
+## Validation and testing
 
-```bash
-clang++ -std=c++11 main.cpp -o podcast-checklist
-```
+The program checks important inputs before accepting a record:
 
-### 4. Run the Program
+- Episode ID must be positive and unique.
+- Title, host and guest names cannot be empty.
+- Duration must be greater than zero and no more than 1440 minutes.
+- Status must be `P` (Pending) or `C` (Completed).
+- Audio bitrate must be between 64 and 320 kbps.
+- Video resolution must be `720p`, `1080p` or `4K`.
+- The application can store up to 30 episodes.
+- Update and Delete require confirmation before changing stored data.
 
-On macOS or Linux:
+Additional test cases are documented in `tests/CA3-edge-case-table.md`.
 
-```bash
-./podcast-checklist
-```
+## CA3 syllabus coverage note
 
-On Windows:
+The CA3 project demonstrates the main implementation requirements for inheritance, operator overloading, type conversion, dynamic memory, virtual functions and safe Update/Delete operations. The complete Unit IV–V theory syllabus also includes other inheritance forms and access modes, virtual base classes, ambiguity resolution, constructor/destructor order, early and late binding, self-referential classes, dynamic constructors, memory leaks and allocation failures. These additional concepts should be prepared for the individual viva even when they are not all represented as separate features in the application.
 
-```bash
-podcast-checklist.exe
-```
+## Future phase – CA4
 
-## Application Menu
+CA4 will extend this same codebase with the Unit VI requirements:
 
-When the program starts, the following menu is displayed:
+- Full CRUD integration.
+- Exception handling using `try`, `catch` and `throw`.
+- A custom exception class.
+- Function templates and class templates.
+- STL containers such as `vector` and `list`.
+- STL algorithms such as `sort`, `find_if` and `count_if`.
+- At least one advanced feature, such as backup, CSV export or an undo stack.
 
-```text
-===== PODCAST EPISODE PRODUCTION CHECKLIST =====
+These are planned CA4 additions and are not claimed as implemented in the current CA3 version.
 
-1. Add New Episode
-2. View All Episodes
-3. View Episode Details
-4. View Production Checklist
-5. View Total Episodes
-6. Exit
+## Academic integrity
 
-Enter your choice:
-```
-
-Select an option by entering its corresponding number.
-
-## Input Validation
-
-The application includes the following validation rules:
-
-| Field | Validation |
-|---|---|
-| Episode ID | Must be between 1 and 999999 |
-| Duplicate ID | Existing episode IDs are not allowed |
-| Title | Cannot be empty |
-| Host | Cannot be empty |
-| Guest | Cannot be empty |
-| Recording Date | Must follow YYYY-MM-DD format with basic month and day range checks |
-| Duration | Must be between 1 and 1440 minutes |
-| Episode Capacity | Maximum 30 episodes |
-
-**Date validation limitation:** The current implementation checks the date format and basic month/day ranges. It does not validate the actual number of days in each month or leap years.
-
-## Object-Oriented Programming Concepts
-
-This project demonstrates the following C++ concepts:
-
-| Concept | Implementation |
-|---|---|
-| Class and Objects | `PodcastEpisode` |
-| Encapsulation | Private data members and public methods |
-| Inline Functions | `getId()` and `getTitle()` |
-| Static Data Member | `totalEpisodes` |
-| Static Member Function | `getTotalEpisodes()` |
-| Friend Function | `displayProductionStatus()` |
-| This Pointer | Used inside `setDetails()` |
-| Array of Objects | `episodes[MAX_EPISODES]` |
-| Object Pointers | Used in `findEpisode()` |
-| References | Used in `addEpisode()` |
-| String Class | Stores episode information |
-
-## Current Project Limitations
-
-This is the CA1 implementation. The following features are not currently included:
-
-- File handling and permanent data storage.
-- Database integration.
-- Editing or deleting episodes.
-- Updating checklist task status.
-- User authentication.
-- Graphical user interface.
-
-All episode records are stored in memory and are lost when the program exits.
-
-## Future Enhancements
-
-Possible improvements in later project phases include:
-
-- Constructors and destructors.
-- File-based data persistence.
-- Searching and updating stored records.
-- Deleting episodes.
-- Updating production checklist status.
-- More comprehensive input validation.
-- Database integration.
-
-## Academic Information
-
-| Detail | Information |
-|---|---|
-| Project | Podcast Episode Production Checklist |
-| Course Code | CAP455 |
-| Course | Object-Oriented Programming using C++ |
-| Programme | Master of Computer Applications (MCA) |
-| University | Lovely Professional University |
-| Current Phase | CA1 – Design and Create |
-| Academic Session | 2026–2027 |
+This is an individual academic project. The student should understand the purpose of each class, function and C++ concept, test the application, and be able to explain and modify the submitted code during the demonstration and viva. Any external material or assistance should be acknowledged according to the faculty's instructions.
 
 ## Author
 
-**Nitish Kumar Bharti**
-
-GitHub: [coder-nik200](https://github.com/coder-nik200)
-
----
-
-*Developed as part of the CAP455 C++ Minor Project.*
+**Nitish Kumar Bharti**  
+MCA – CAP455  
+Session 2026–27

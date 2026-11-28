@@ -1,11 +1,16 @@
-
 #include <iostream>
 #include <string>
 #include <fstream>
 #include <cstring>
+#include <new>
+#include <limits>
 using namespace std;
 
-struct DiskEpisode
+const int MAX_EPISODES = 30;
+const char DATA_FILE[] = "episodes_ca3.dat";
+const char LEGACY_FILE[] = "src/episodes.dat";
+
+struct LegacyDiskEpisode
 {
   int id;
   char title[100];
@@ -15,9 +20,31 @@ struct DiskEpisode
   char status;
 };
 
+struct FileHeader
+{
+  char magic[8];
+  int version;
+  int count;
+};
+
+struct DiskEpisode
+{
+  int id;
+  char title[100];
+  char host[50];
+  char guest[50];
+  float duration;
+  char status;
+  char type;
+  int extraNumber;
+  char extraText[40];
+};
+
+class EpisodeRecordAccess;
+
 class Episode
 {
-private:
+protected:
   int id;
   string title;
   string host;
@@ -43,88 +70,37 @@ public:
   }
 
   Episode(const Episode &e)
-      : id(e.id), title(e.title), host(e.host),
-        guest(e.guest), duration(e.duration),
-        status(e.status)
+      : id(e.id), title(e.title), host(e.host), guest(e.guest),
+        duration(e.duration), status(e.status)
   {
   }
 
-  ~Episode()
+  Episode &operator=(const Episode &e)
+  {
+    if (this != &e)
+    {
+      id = e.id;
+      title = e.title;
+      host = e.host;
+      guest = e.guest;
+      duration = e.duration;
+      status = e.status;
+    }
+    return *this;
+  }
+
+  virtual ~Episode()
   {
   }
 
-  void setData(int &x)
-  {
-    string t, h, g;
-    float d;
-    char s;
-
-    cout << "Enter Episode Title: ";
-    getline(cin, t);
-
-    while (t.empty())
-    {
-      cout << "Title cannot be empty. Enter again: ";
-      getline(cin, t);
-    }
-
-    cout << "Enter Host Name: ";
-    getline(cin, h);
-
-    while (h.empty())
-    {
-      cout << "Host name cannot be empty. Enter again: ";
-      getline(cin, h);
-    }
-
-    cout << "Enter Guest Name: ";
-    getline(cin, g);
-
-    while (g.empty())
-    {
-      cout << "Guest name cannot be empty. Enter again: ";
-      getline(cin, g);
-    }
-
-    cout << "Enter Duration: ";
-    cin >> d;
-
-    while (cin.fail() || d <= 0)
-    {
-      cin.clear();
-      cin.ignore(10000, '\n');
-
-      cout << "Enter a valid duration: ";
-      cin >> d;
-    }
-
-    cout << "Enter Status (P/C): ";
-    cin >> s;
-
-    while (s != 'P' && s != 'p' &&
-           s != 'C' && s != 'c')
-    {
-      cout << "Enter P for Pending or C for Completed: ";
-      cin >> s;
-    }
-
-    cin.ignore(10000, '\n');
-
-    if (s == 'p')
-      s = 'P';
-
-    if (s == 'c')
-      s = 'C';
-
-    Episode temp(x, t, h, g, d, s);
-    Episode copy(temp);
-
-    *this = copy;
-  }
-
-  inline int getId()
+  inline int getId() const
   {
     return id;
+  }
+
+  inline float getDuration() const
+  {
+    return duration;
   }
 
   static int getCount()
@@ -132,81 +108,778 @@ public:
     return cnt;
   }
 
-  static void increaseCount()
+  static void setCount(int value)
   {
-    cnt++;
+    cnt = value;
   }
 
-  void toFile(DiskEpisode &r)
+  operator int() const
   {
-    r.id = id;
-
-    strncpy(r.title, title.c_str(), 99);
-    r.title[99] = '\0';
-
-    strncpy(r.host, host.c_str(), 49);
-    r.host[49] = '\0';
-
-    strncpy(r.guest, guest.c_str(), 49);
-    r.guest[49] = '\0';
-
-    r.duration = duration;
-    r.status = status;
+    return id;
   }
 
-  friend void show(Episode &e);
+  bool operator==(const Episode &e) const
+  {
+    return id == e.id;
+  }
+
+  bool operator<(const Episode &e) const
+  {
+    return duration < e.duration;
+  }
+
+  float operator+(const Episode &e) const
+  {
+    return duration + e.duration;
+  }
+
+  bool operator!() const
+  {
+    return status == 'P';
+  }
+
+  virtual char getType() const = 0;
+  virtual void inputExtra() = 0;
+  virtual void displayExtra() const = 0;
+  virtual Episode *clone() const = 0;
+  virtual int getExtraNumber() const = 0;
+  virtual string getExtraText() const = 0;
+  virtual void setExtra(int number, const string &text) = 0;
+
+  void setCommon(int x, const string &t, const string &h,
+                 const string &g, float d, char s)
+  {
+    id = x;
+    title = t;
+    host = h;
+    guest = g;
+    duration = d;
+    status = s;
+  }
+
+  friend class EpisodeRecordAccess;
+  friend ostream &operator<<(ostream &out, const Episode &e);
+  friend istream &operator>>(istream &in, Episode &e);
 };
 
 int Episode::cnt = 0;
 
-void show(Episode &e)
+class AudioEpisode : public Episode
 {
-  cout << "\nEpisode ID: " << e.id;
-  cout << "\nTitle: " << e.title;
-  cout << "\nHost: " << e.host;
-  cout << "\nGuest: " << e.guest;
-  cout << "\nDuration: " << e.duration << " minutes";
-  cout << "\nStatus: ";
+private:
+  int bitrate;
 
-  if (e.status == 'P')
-    cout << "Pending";
+public:
+  AudioEpisode() : Episode(), bitrate(128)
+  {
+  }
+
+  AudioEpisode(int x) : Episode(x), bitrate(128)
+  {
+  }
+
+  AudioEpisode(int x, string t, string h, string g,
+               float d, char s, int b)
+      : Episode(x, t, h, g, d, s), bitrate(b)
+  {
+  }
+
+  AudioEpisode(const AudioEpisode &e)
+      : Episode(e), bitrate(e.bitrate)
+  {
+  }
+
+  char getType() const
+  {
+    return 'A';
+  }
+
+  void inputExtra()
+  {
+    cout << "Enter audio bitrate (64-320 kbps): ";
+    while (!(cin >> bitrate) || bitrate < 64 || bitrate > 320)
+    {
+      cin.clear();
+      cin.ignore(10000, '\n');
+      cout << "Enter bitrate from 64 to 320: ";
+    }
+    cin.ignore(10000, '\n');
+  }
+
+  void displayExtra() const
+  {
+    cout << "Format: Audio\nBitrate: " << bitrate << " kbps\n";
+  }
+
+  Episode *clone() const
+  {
+    return new (nothrow) AudioEpisode(*this);
+  }
+
+  int getExtraNumber() const
+  {
+    return bitrate;
+  }
+
+  string getExtraText() const
+  {
+    return "";
+  }
+
+  void setExtra(int number, const string &)
+  {
+    bitrate = number;
+  }
+};
+
+class VideoEpisode : public Episode
+{
+private:
+  string resolution;
+
+public:
+  VideoEpisode() : Episode(), resolution("1080p")
+  {
+  }
+
+  VideoEpisode(int x) : Episode(x), resolution("1080p")
+  {
+  }
+
+  VideoEpisode(int x, string t, string h, string g,
+               float d, char s, string r)
+      : Episode(x, t, h, g, d, s), resolution(r)
+  {
+  }
+
+  VideoEpisode(const VideoEpisode &e)
+      : Episode(e), resolution(e.resolution)
+  {
+  }
+
+  char getType() const
+  {
+    return 'V';
+  }
+
+  void inputExtra()
+  {
+    cout << "Enter video resolution (720p/1080p/4K): ";
+    getline(cin, resolution);
+
+    while (resolution != "720p" &&
+           resolution != "1080p" && resolution != "4K")
+    {
+      cout << "Enter 720p, 1080p or 4K: ";
+      getline(cin, resolution);
+    }
+  }
+
+  void displayExtra() const
+  {
+    cout << "Format: Video\nResolution: " << resolution << "\n";
+  }
+
+  Episode *clone() const
+  {
+    return new (nothrow) VideoEpisode(*this);
+  }
+
+  int getExtraNumber() const
+  {
+    return 0;
+  }
+
+  string getExtraText() const
+  {
+    return resolution;
+  }
+
+  void setExtra(int, const string &text)
+  {
+    resolution = text;
+  }
+};
+
+ostream &operator<<(ostream &out, const Episode &e)
+{
+  out << "\nEpisode ID: " << e.id
+      << "\nTitle: " << e.title
+      << "\nHost: " << e.host
+      << "\nGuest: " << e.guest
+      << "\nDuration: " << e.duration << " minutes"
+      << "\nStatus: " << (e.status == 'P' ? "Pending" : "Completed")
+      << "\n";
+  e.displayExtra();
+  out << "-----------------------------\n";
+  return out;
+}
+
+istream &operator>>(istream &in, Episode &e)
+{
+  cout << "Enter Episode Title: ";
+  getline(in, e.title);
+
+  while (e.title.empty())
+  {
+    cout << "Title cannot be empty. Enter again: ";
+    getline(in, e.title);
+  }
+
+  cout << "Enter Host Name: ";
+  getline(in, e.host);
+
+  while (e.host.empty())
+  {
+    cout << "Host cannot be empty. Enter again: ";
+    getline(in, e.host);
+  }
+
+  cout << "Enter Guest Name: ";
+  getline(in, e.guest);
+
+  while (e.guest.empty())
+  {
+    cout << "Guest cannot be empty. Enter again: ";
+    getline(in, e.guest);
+  }
+
+  cout << "Enter Duration in minutes: ";
+  while (!(in >> e.duration) || e.duration <= 0 || e.duration > 1440)
+  {
+    in.clear();
+    in.ignore(10000, '\n');
+    cout << "Enter duration from 1 to 1440: ";
+  }
+
+  cout << "Enter Status (P/C): ";
+  in >> e.status;
+  while (e.status != 'P' && e.status != 'p' &&
+         e.status != 'C' && e.status != 'c')
+  {
+    cout << "Enter P or C: ";
+    in >> e.status;
+  }
+
+  if (e.status == 'p')
+    e.status = 'P';
+  if (e.status == 'c')
+    e.status = 'C';
+  in.ignore(10000, '\n');
+
+  return in;
+}
+
+void show(const Episode *e)
+{
+  if (e != nullptr)
+    cout << *e;
+}
+
+void copyText(char destination[], int size, const string &source)
+{
+  strncpy(destination, source.c_str(), size - 1);
+  destination[size - 1] = '\0';
+}
+
+void exportDisk(const Episode *e, DiskEpisode &r);
+
+class EpisodeRecordAccess
+{
+public:
+  static void exportData(const Episode *e, DiskEpisode &r)
+  {
+    r.id = e->id;
+    copyText(r.title, 100, e->title);
+    copyText(r.host, 50, e->host);
+    copyText(r.guest, 50, e->guest);
+    r.duration = e->duration;
+    r.status = e->status;
+    r.type = e->getType();
+    r.extraNumber = e->getExtraNumber();
+    copyText(r.extraText, 40, e->getExtraText());
+  }
+
+  static void importData(Episode *e, const DiskEpisode &r)
+  {
+    e->setCommon(r.id, r.title, r.host, r.guest, r.duration, r.status);
+    e->setExtra(r.extraNumber, r.extraText);
+  }
+};
+
+void exportDisk(const Episode *e, DiskEpisode &r)
+{
+  EpisodeRecordAccess::exportData(e, r);
+}
+
+Episode *makeEpisode(const DiskEpisode &r)
+{
+  Episode *e = nullptr;
+
+  if (r.type == 'V')
+    e = new (nothrow) VideoEpisode(r.id, r.title, r.host, r.guest,
+                                   r.duration, r.status, r.extraText);
   else
-    cout << "Completed";
+    e = new (nothrow) AudioEpisode(r.id, r.title, r.host, r.guest,
+                                   r.duration, r.status, r.extraNumber);
 
-  cout << "\n-----------------------------\n";
+  return e;
+}
+
+bool saveAll(Episode *episodes[], int count)
+{
+  ofstream file(DATA_FILE, ios::out | ios::binary | ios::trunc);
+
+  if (!file.is_open())
+    return false;
+
+  FileHeader header = {{'P', 'R', 'O', 'D', 'C', 'A', '3', '\0'}, 1, count};
+  file.write((char *)&header, sizeof(header));
+
+  for (int i = 0; i < count; i++)
+  {
+    DiskEpisode r;
+    exportDisk(episodes[i], r);
+    file.write((char *)&r, sizeof(r));
+  }
+
+  bool success = static_cast<bool>(file);
+  file.close();
+  return success;
+}
+
+bool loadCurrent(Episode *episodes[], int &count)
+{
+  ifstream file(DATA_FILE, ios::in | ios::binary);
+
+  if (!file.is_open())
+    return false;
+
+  FileHeader header;
+  file.read((char *)&header, sizeof(header));
+
+  if (!file || strncmp(header.magic, "PRODCA3", 7) != 0 ||
+      header.version != 1 || header.count < 0 ||
+      header.count > MAX_EPISODES)
+  {
+    file.close();
+    cout << "CA3 data file has an invalid header.\n";
+    return false;
+  }
+
+  for (int i = 0; i < header.count; i++)
+  {
+    DiskEpisode r;
+    if (!file.read((char *)&r, sizeof(r)))
+    {
+      cout << "CA3 data file is incomplete. Loaded records: "
+           << count << "\n";
+      break;
+    }
+
+    r.title[99] = '\0';
+    r.host[49] = '\0';
+    r.guest[49] = '\0';
+    r.extraText[39] = '\0';
+
+    episodes[count] = makeEpisode(r);
+    if (episodes[count] == nullptr)
+    {
+      cout << "Memory allocation failed while loading records.\n";
+      break;
+    }
+    count++;
+  }
+
+  file.close();
+  return true;
+}
+
+void importLegacy(Episode *episodes[], int &count)
+{
+  ifstream file(LEGACY_FILE, ios::in | ios::binary);
+
+  if (!file.is_open())
+    return;
+
+  LegacyDiskEpisode oldRecord;
+
+  while (count < MAX_EPISODES &&
+         file.read((char *)&oldRecord, sizeof(oldRecord)))
+  {
+    oldRecord.title[99] = '\0';
+    oldRecord.host[49] = '\0';
+    oldRecord.guest[49] = '\0';
+
+    episodes[count] = new (nothrow) AudioEpisode(
+        oldRecord.id, oldRecord.title, oldRecord.host,
+        oldRecord.guest, oldRecord.duration, oldRecord.status, 128);
+    if (episodes[count] == nullptr)
+    {
+      cout << "Memory allocation failed during CA2 import.\n";
+      break;
+    }
+    count++;
+  }
+
+  file.close();
+
+  if (count > 0)
+  {
+    cout << "Imported " << count
+         << " legacy CA2 record(s) as audio episodes.\n";
+    if (saveAll(episodes, count))
+      cout << "CA3 data file created. Original CA2 file preserved.\n";
+  }
+}
+
+int findEpisode(Episode *episodes[], int count, int id)
+{
+  for (int i = 0; i < count; i++)
+  {
+    if (episodes[i]->getId() == id)
+      return i;
+  }
+  return -1;
+}
+
+void addEpisode(Episode *episodes[], int &count)
+{
+  if (count >= MAX_EPISODES)
+  {
+    cout << "Episode storage is full.\n";
+    return;
+  }
+
+  int id;
+  cout << "Enter Episode ID: ";
+
+  if (!(cin >> id))
+  {
+    cin.clear();
+    cin.ignore(10000, '\n');
+    cout << "Invalid ID.\n";
+    return;
+  }
+
+  if (id <= 0 || id > 999999)
+  {
+    cout << "ID must be between 1 and 999999.\n";
+    return;
+  }
+
+  if (findEpisode(episodes, count, id) != -1)
+  {
+    cout << "Episode ID already exists.\n";
+    return;
+  }
+
+  int type;
+  cout << "Choose format: 1. Audio  2. Video: ";
+  if (!(cin >> type) || (type != 1 && type != 2))
+  {
+    cin.clear();
+    cin.ignore(10000, '\n');
+    cout << "Invalid format.\n";
+    return;
+  }
+  cin.ignore(10000, '\n');
+
+  Episode *e = nullptr;
+
+  if (type == 1)
+    e = new (nothrow) AudioEpisode(id);
+  else
+    e = new (nothrow) VideoEpisode(id);
+
+  if (e == nullptr)
+  {
+    cout << "Memory allocation failed. Episode was not added.\n";
+    return;
+  }
+
+  cin >> *e;
+  e->inputExtra();
+
+  episodes[count] = e;
+  count++;
+
+  if (saveAll(episodes, count))
+    cout << "Episode added and saved successfully.\n";
+  else
+  {
+    count--;
+    delete episodes[count];
+    episodes[count] = nullptr;
+    cout << "Could not save the episode. Add operation cancelled.\n";
+  }
+}
+
+void displayAll(Episode *episodes[], int count)
+{
+  if (count == 0)
+  {
+    cout << "No episodes available.\n";
+    return;
+  }
+
+  for (int i = 0; i < count; i++)
+    show(episodes[i]);
+
+  cout << "Total Episodes: " << count << "\n";
+}
+
+void searchEpisode(Episode *episodes[], int count)
+{
+  int id;
+  cout << "Enter Episode ID to search: ";
+
+  if (!(cin >> id))
+  {
+    cin.clear();
+    cin.ignore(10000, '\n');
+    cout << "Invalid ID.\n";
+    return;
+  }
+
+  ifstream file(DATA_FILE, ios::in | ios::binary);
+  if (!file.is_open())
+  {
+    cout << "Unable to open CA3 data file.\n";
+    return;
+  }
+
+  FileHeader header;
+  file.read((char *)&header, sizeof(header));
+  int found = -1;
+
+  int records = header.count;
+  if (records > count)
+    records = count;
+
+  for (int i = 0; i < records; i++)
+  {
+    DiskEpisode r;
+    file.seekg(sizeof(FileHeader) + i * sizeof(DiskEpisode), ios::beg);
+
+    if (file.read((char *)&r, sizeof(r)) && r.id == id)
+    {
+      found = i;
+      break;
+    }
+  }
+
+  file.close();
+
+  if (found >= 0)
+    show(episodes[found]);
+  else
+    cout << "Episode not found.\n";
+}
+
+void updateEpisode(Episode *episodes[], int count)
+{
+  int id;
+  cout << "Enter Episode ID to update: ";
+
+  if (!(cin >> id))
+  {
+    cin.clear();
+    cin.ignore(10000, '\n');
+    cout << "Invalid ID.\n";
+    return;
+  }
+
+  int index = findEpisode(episodes, count, id);
+
+  if (index == -1)
+  {
+    cout << "Episode not found.\n";
+    return;
+  }
+
+  cout << "\nCurrent details:\n";
+  show(episodes[index]);
+
+  char confirm;
+  cout << "Do you want to update this episode? (Y/N): ";
+  cin >> confirm;
+
+  if (confirm != 'Y' && confirm != 'y')
+  {
+    cout << "Update cancelled.\n";
+    return;
+  }
+
+  cin.ignore(10000, '\n');
+
+  Episode *updated = episodes[index]->clone();
+  if (updated == nullptr)
+  {
+    cout << "Memory allocation failed. Update cancelled.\n";
+    return;
+  }
+  cin >> *updated;
+  updated->inputExtra();
+
+  DiskEpisode r;
+  exportDisk(updated, r);
+
+  fstream file(DATA_FILE, ios::in | ios::out | ios::binary);
+  if (!file.is_open())
+  {
+    delete updated;
+    cout << "Unable to open CA3 data file.\n";
+    return;
+  }
+
+  FileHeader header;
+  file.read((char *)&header, sizeof(header));
+
+  file.clear();
+  file.seekp(sizeof(FileHeader) + index * sizeof(DiskEpisode), ios::beg);
+  file.write((char *)&r, sizeof(r));
+
+  bool success = static_cast<bool>(file);
+  file.close();
+
+  if (success)
+  {
+    delete episodes[index];
+    episodes[index] = updated;
+    cout << "Episode updated successfully.\n";
+  }
+  else
+  {
+    delete updated;
+    cout << "Update failed. Original episode retained in memory.\n";
+  }
+}
+
+void deleteEpisode(Episode *episodes[], int &count)
+{
+  int id;
+  cout << "Enter Episode ID to delete: ";
+
+  if (!(cin >> id))
+  {
+    cin.clear();
+    cin.ignore(10000, '\n');
+    cout << "Invalid ID.\n";
+    return;
+  }
+
+  int index = findEpisode(episodes, count, id);
+
+  if (index == -1)
+  {
+    cout << "Episode not found.\n";
+    return;
+  }
+
+  cout << "\nSelected episode:\n";
+  show(episodes[index]);
+
+  char confirm;
+  cout << "Are you sure you want to delete it? (Y/N): ";
+  cin >> confirm;
+
+  if (confirm != 'Y' && confirm != 'y')
+  {
+    cout << "Delete cancelled.\n";
+    return;
+  }
+
+  Episode *removed = episodes[index];
+
+  for (int i = index; i < count - 1; i++)
+    episodes[i] = episodes[i + 1];
+
+  episodes[count - 1] = nullptr;
+  count--;
+
+  if (saveAll(episodes, count))
+  {
+    delete removed;
+    cout << "Episode deleted successfully.\n";
+  }
+  else
+  {
+    for (int i = count; i > index; i--)
+      episodes[i] = episodes[i - 1];
+
+    episodes[index] = removed;
+    count++;
+    cout << "Delete failed. Original episode restored.\n";
+  }
+}
+
+void filePointerInformation()
+{
+  fstream file(DATA_FILE, ios::in | ios::out | ios::binary);
+
+  if (!file.is_open())
+  {
+    cout << "CA3 data file is not available yet.\n";
+    return;
+  }
+
+  cout << "Initial get pointer: " << file.tellg() << "\n";
+  cout << "Initial put pointer: " << file.tellp() << "\n";
+
+  file.seekg(0, ios::end);
+  cout << "File size using tellg(): " << file.tellg() << " bytes\n";
+
+  file.clear();
+  file.seekp(0, ios::end);
+  cout << "End position using tellp(): " << file.tellp() << " bytes\n";
+
+  file.close();
+}
+
+void demonstrateOperators(Episode *episodes[], int count)
+{
+  if (count == 0)
+  {
+    cout << "Add an episode first.\n";
+    return;
+  }
+
+  cout << "\nOperator demonstration using the first episode:\n";
+  cout << "Class-to-basic conversion (ID): "
+       << static_cast<int>(*episodes[0]) << "\n";
+  cout << "Unary ! (episode is pending): "
+       << (!(*episodes[0]) ? "Yes" : "No") << "\n";
+
+  if (count >= 2)
+  {
+    cout << "Equality operator (same ID): "
+         << ((*episodes[0] == *episodes[1]) ? "Equal" : "Not equal")
+         << "\n";
+    cout << "Less-than operator (duration): "
+         << ((*episodes[0] < *episodes[1]) ? "First is shorter" : "First is not shorter")
+         << "\n";
+    cout << "Addition operator (combined duration): "
+         << (*episodes[0] + *episodes[1]) << " minutes\n";
+  }
+
+  AudioEpisode converted = 999;
+  cout << "Basic-to-class conversion created AudioEpisode ID: "
+       << converted.getId() << "\n";
 }
 
 int main()
 {
-  Episode arr[30];
-  Episode *ptr = arr;
+  Episode *episodes[MAX_EPISODES] = {nullptr};
+  int count = 0;
+  int choice;
 
-  int choice, x, flag, found;
-
-  fstream file("episodes.dat", ios::in | ios::binary);
-
-  if (file.is_open())
+  if (!loadCurrent(episodes, count))
   {
-    DiskEpisode r;
-
-    while (file.read((char *)&r, sizeof(r)))
-    {
-      if (Episode::getCount() >= 30)
-        break;
-
-      Episode temp(r.id, string(r.title),
-                   string(r.host), string(r.guest),
-                   r.duration, r.status);
-
-      Episode copy(temp);
-
-      arr[Episode::getCount()] = copy;
-
-      Episode::increaseCount();
-    }
-
-    file.close();
+    importLegacy(episodes, count);
   }
+
+  Episode::setCount(count);
 
   do
   {
@@ -215,9 +888,10 @@ int main()
     cout << "2. Display All Episodes\n";
     cout << "3. Search Episode\n";
     cout << "4. Update Episode\n";
-    cout << "5. File Pointer Information\n";
-    cout << "6. Exit\n";
-
+    cout << "5. Delete Episode\n";
+    cout << "6. Demonstrate Operators and Type Conversion\n";
+    cout << "7. File Pointer Information\n";
+    cout << "8. Exit\n";
     cout << "Enter your choice: ";
 
     if (!(cin >> choice))
@@ -231,259 +905,47 @@ int main()
     switch (choice)
     {
     case 1:
-    {
-      if (Episode::getCount() >= 30)
-      {
-        cout << "Episode storage is full.\n";
-        break;
-      }
-
-      cout << "Enter Episode ID: ";
-
-      if (!(cin >> x))
-      {
-        cin.clear();
-        cin.ignore(10000, '\n');
-        cout << "Invalid ID.\n";
-        break;
-      }
-
-      if (x <= 0)
-      {
-        cout << "ID must be positive.\n";
-        break;
-      }
-
-      flag = 0;
-
-      for (int i = 0; i < Episode::getCount(); i++)
-      {
-        if (ptr[i].getId() == x)
-        {
-          flag = 1;
-          break;
-        }
-      }
-
-      if (flag == 1)
-      {
-        cout << "Episode ID already exists.\n";
-        break;
-      }
-
-      cin.ignore(10000, '\n');
-
-      (ptr + Episode::getCount())->setData(x);
-
-      DiskEpisode r;
-      (ptr + Episode::getCount())->toFile(r);
-
-      fstream file("episodes.dat",
-                   ios::out | ios::binary | ios::app);
-
-      if (file.is_open())
-      {
-        file.write((char *)&r, sizeof(r));
-
-        if (file)
-        {
-          Episode::increaseCount();
-          cout << "Episode added successfully.\n";
-        }
-        else
-        {
-          cout << "Error writing episode.\n";
-        }
-
-        file.close();
-      }
-      else
-      {
-        cout << "Unable to open file.\n";
-      }
-
+      addEpisode(episodes, count);
+      Episode::setCount(count);
       break;
-    }
 
     case 2:
-    {
-      if (Episode::getCount() == 0)
-      {
-        cout << "No episodes available.\n";
-        break;
-      }
-
-      cout << "\n===== ALL EPISODES =====\n";
-
-      for (int i = 0; i < Episode::getCount(); i++)
-      {
-        show(ptr[i]);
-      }
-
-      cout << "Total Episodes: "
-           << Episode::getCount() << endl;
-
+      displayAll(episodes, count);
       break;
-    }
 
     case 3:
-    {
-      cout << "Enter Episode ID to search: ";
-
-      if (!(cin >> x))
-      {
-        cin.clear();
-        cin.ignore(10000, '\n');
-        cout << "Invalid ID.\n";
-        break;
-      }
-
-      found = 0;
-
-      fstream file("episodes.dat", ios::in | ios::binary);
-
-      if (file.is_open())
-      {
-        DiskEpisode r;
-
-        for (int i = 0; i < Episode::getCount(); i++)
-        {
-          file.seekg(i * sizeof(r), ios::beg);
-
-          if (file.read((char *)&r, sizeof(r)))
-          {
-            if (r.id == x)
-            {
-              show(ptr[i]);
-              found = 1;
-              break;
-            }
-          }
-        }
-
-        file.close();
-      }
-      else
-      {
-        cout << "Unable to open file.\n";
-        break;
-      }
-
-      if (found == 0)
-        cout << "Episode not found.\n";
-
+      searchEpisode(episodes, count);
       break;
-    }
 
     case 4:
-    {
-      cout << "Enter Episode ID to update: ";
-
-      if (!(cin >> x))
-      {
-        cin.clear();
-        cin.ignore(10000, '\n');
-        cout << "Invalid ID.\n";
-        break;
-      }
-
-      found = 0;
-
-      fstream file("episodes.dat",
-                   ios::in | ios::out | ios::binary);
-
-      if (file.is_open())
-      {
-        DiskEpisode r;
-
-        for (int i = 0; i < Episode::getCount(); i++)
-        {
-          file.seekg(i * sizeof(r), ios::beg);
-
-          if (file.read((char *)&r, sizeof(r)))
-          {
-            if (r.id == x)
-            {
-              found = 1;
-
-              cout << "\nEnter updated details:\n";
-
-              (ptr + i)->setData(x);
-
-              (ptr + i)->toFile(r);
-
-              file.clear();
-
-              file.seekp(i * sizeof(r), ios::beg);
-
-              file.write((char *)&r, sizeof(r));
-
-              if (file)
-                cout << "Episode updated successfully.\n";
-              else
-                cout << "Error updating episode.\n";
-
-              break;
-            }
-          }
-        }
-
-        file.close();
-      }
-      else
-      {
-        cout << "Unable to open file.\n";
-        break;
-      }
-
-      if (found == 0)
-        cout << "Episode not found.\n";
-
+      updateEpisode(episodes, count);
       break;
-    }
 
     case 5:
-    {
-      fstream file("episodes.dat", ios::in | ios::binary);
-
-      if (file.is_open())
-      {
-        cout << "Initial input pointer: "
-             << file.tellg() << endl;
-
-        file.seekg(0, ios::end);
-
-        cout << "Total file size: "
-             << file.tellg() << " bytes\n";
-
-        file.seekg(0, ios::beg);
-
-        cout << "Input pointer after seekg: "
-             << file.tellg() << endl;
-
-        file.close();
-      }
-      else
-      {
-        cout << "Unable to open file.\n";
-      }
-
+      deleteEpisode(episodes, count);
+      Episode::setCount(count);
       break;
-    }
 
     case 6:
-    {
+      demonstrateOperators(episodes, count);
+      break;
+
+    case 7:
+      filePointerInformation();
+      break;
+
+    case 8:
       cout << "Exiting program...\n";
       break;
-    }
 
     default:
-    {
-      cout << "Invalid choice. Try again.\n";
-    }
+      cout << "Invalid choice.\n";
     }
 
-  } while (choice != 6);
+  } while (choice != 8);
+
+  for (int i = 0; i < count; i++)
+    delete episodes[i];
 
   return 0;
 }
