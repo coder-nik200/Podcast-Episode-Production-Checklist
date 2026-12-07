@@ -4,11 +4,83 @@
 #include <cstring>
 #include <new>
 #include <limits>
+#include <vector>
+#include <list>
+#include <algorithm>
+#include <stdexcept>
+#include <sstream>
+#include <cstdio>
 using namespace std;
 
 const int MAX_EPISODES = 30;
-const char DATA_FILE[] = "episodes_ca3.dat";
+const char DATA_FILE[] = "src/episodes_ca3.dat";
 const char LEGACY_FILE[] = "src/episodes.dat";
+const char BACKUP_FILE[] = "episodes_ca4_backup.dat";
+const char CSV_FILE[] = "episodes_export.csv";
+
+
+class EpisodeException : public runtime_error
+{
+public:
+  EpisodeException(const string &message) : runtime_error(message) {}
+};
+
+template <typename T>
+bool isInRange(T value, T minimum, T maximum)
+{
+  return value >= minimum && value <= maximum;
+}
+
+template <typename Container, typename Predicate>
+int countMatching(const Container &items, Predicate condition)
+{
+  return static_cast<int>(count_if(items.begin(), items.end(), condition));
+}
+
+template <typename Container, typename Predicate>
+auto findMatching(Container &items, Predicate condition)
+    -> decltype(items.begin())
+{
+  return find_if(items.begin(), items.end(), condition);
+}
+
+template <typename T>
+class RecordBox
+{
+private:
+  vector<T> records;
+
+public:
+  void add(const T &value)
+  {
+    records.push_back(value);
+  }
+
+  void display() const
+  {
+    if (records.empty())
+    {
+      cout << "No activity recorded yet.\n";
+      return;
+    }
+
+    for (typename vector<T>::const_iterator it = records.begin();
+         it != records.end(); ++it)
+      cout << *it << "\n";
+  }
+};
+
+list<string> activityHistory;
+RecordBox<string> sessionNotes;
+
+void addHistory(const string &message)
+{
+  activityHistory.push_back(message);
+  sessionNotes.add(message);
+
+  if (activityHistory.size() > 20)
+    activityHistory.pop_front();
+}
 
 struct LegacyDiskEpisode
 {
@@ -102,6 +174,11 @@ public:
   {
     return duration;
   }
+
+  string getTitle() const { return title; }
+  string getHost() const { return host; }
+  string getGuest() const { return guest; }
+  char getStatus() const { return status; }
 
   static int getCount()
   {
@@ -197,7 +274,7 @@ public:
   void inputExtra()
   {
     cout << "Enter audio bitrate (64-320 kbps): ";
-    while (!(cin >> bitrate) || bitrate < 64 || bitrate > 320)
+    while (!(cin >> bitrate) || !isInRange(bitrate, 64, 320))
     {
       cin.clear();
       cin.ignore(10000, '\n');
@@ -345,7 +422,7 @@ istream &operator>>(istream &in, Episode &e)
   }
 
   cout << "Enter Duration in minutes: ";
-  while (!(in >> e.duration) || e.duration <= 0 || e.duration > 1440)
+  while (!(in >> e.duration) || !isInRange(e.duration, 1.0f, 1440.0f))
   {
     in.clear();
     in.ignore(10000, '\n');
@@ -426,7 +503,7 @@ Episode *makeEpisode(const DiskEpisode &r)
   return e;
 }
 
-bool saveAll(Episode *episodes[], int count)
+bool saveAll(vector<Episode *> &episodes, int count)
 {
   ofstream file(DATA_FILE, ios::out | ios::binary | ios::trunc);
 
@@ -448,7 +525,7 @@ bool saveAll(Episode *episodes[], int count)
   return success;
 }
 
-bool loadCurrent(Episode *episodes[], int &count)
+bool loadCurrent(vector<Episode *> &episodes, int &count)
 {
   ifstream file(DATA_FILE, ios::in | ios::binary);
 
@@ -482,12 +559,13 @@ bool loadCurrent(Episode *episodes[], int &count)
     r.guest[49] = '\0';
     r.extraText[39] = '\0';
 
-    episodes[count] = makeEpisode(r);
-    if (episodes[count] == nullptr)
+    Episode *loaded = makeEpisode(r);
+    if (loaded == nullptr)
     {
       cout << "Memory allocation failed while loading records.\n";
       break;
     }
+    episodes.push_back(loaded);
     count++;
   }
 
@@ -495,7 +573,7 @@ bool loadCurrent(Episode *episodes[], int &count)
   return true;
 }
 
-void importLegacy(Episode *episodes[], int &count)
+void importLegacy(vector<Episode *> &episodes, int &count)
 {
   ifstream file(LEGACY_FILE, ios::in | ios::binary);
 
@@ -511,14 +589,15 @@ void importLegacy(Episode *episodes[], int &count)
     oldRecord.host[49] = '\0';
     oldRecord.guest[49] = '\0';
 
-    episodes[count] = new (nothrow) AudioEpisode(
+    Episode *loaded = new (nothrow) AudioEpisode(
         oldRecord.id, oldRecord.title, oldRecord.host,
         oldRecord.guest, oldRecord.duration, oldRecord.status, 128);
-    if (episodes[count] == nullptr)
+    if (loaded == nullptr)
     {
       cout << "Memory allocation failed during CA2 import.\n";
       break;
     }
+    episodes.push_back(loaded);
     count++;
   }
 
@@ -533,17 +612,24 @@ void importLegacy(Episode *episodes[], int &count)
   }
 }
 
-int findEpisode(Episode *episodes[], int count, int id)
+int findEpisode(vector<Episode *> &episodes, int count, int id)
 {
-  for (int i = 0; i < count; i++)
-  {
-    if (episodes[i]->getId() == id)
-      return i;
-  }
-  return -1;
+  if (count == 0)
+    return -1;
+
+  vector<Episode *>::iterator found = findMatching(
+      episodes, [id](Episode *e)
+      {
+        return e->getId() == id;
+      });
+
+  if (found == episodes.end())
+    return -1;
+
+  return static_cast<int>(distance(episodes.begin(), found));
 }
 
-void addEpisode(Episode *episodes[], int &count)
+void addEpisode(vector<Episode *> &episodes, int &count)
 {
   if (count >= MAX_EPISODES)
   {
@@ -562,17 +648,11 @@ void addEpisode(Episode *episodes[], int &count)
     return;
   }
 
-  if (id <= 0 || id > 999999)
-  {
-    cout << "ID must be between 1 and 999999.\n";
-    return;
-  }
+  if (!isInRange(id, 1, 999999))
+    throw EpisodeException("Episode ID must be between 1 and 999999.");
 
   if (findEpisode(episodes, count, id) != -1)
-  {
-    cout << "Episode ID already exists.\n";
-    return;
-  }
+    throw EpisodeException("Episode ID already exists.");
 
   int type;
   cout << "Choose format: 1. Audio  2. Video: ";
@@ -601,21 +681,24 @@ void addEpisode(Episode *episodes[], int &count)
   cin >> *e;
   e->inputExtra();
 
-  episodes[count] = e;
+  episodes.push_back(e);
   count++;
 
   if (saveAll(episodes, count))
+  {
     cout << "Episode added and saved successfully.\n";
+    addHistory("Added an episode");
+  }
   else
   {
     count--;
-    delete episodes[count];
-    episodes[count] = nullptr;
+    delete episodes.back();
+    episodes.pop_back();
     cout << "Could not save the episode. Add operation cancelled.\n";
   }
 }
 
-void displayAll(Episode *episodes[], int count)
+void displayAll(vector<Episode *> &episodes, int count)
 {
   if (count == 0)
   {
@@ -629,7 +712,7 @@ void displayAll(Episode *episodes[], int count)
   cout << "Total Episodes: " << count << "\n";
 }
 
-void searchEpisode(Episode *episodes[], int count)
+void searchEpisode(vector<Episode *> &episodes, int count)
 {
   int id;
   cout << "Enter Episode ID to search: ";
@@ -674,10 +757,10 @@ void searchEpisode(Episode *episodes[], int count)
   if (found >= 0)
     show(episodes[found]);
   else
-    cout << "Episode not found.\n";
+    throw EpisodeException("Episode not found.");
 }
 
-void updateEpisode(Episode *episodes[], int count)
+void updateEpisode(vector<Episode *> &episodes, int count)
 {
   int id;
   cout << "Enter Episode ID to update: ";
@@ -693,10 +776,7 @@ void updateEpisode(Episode *episodes[], int count)
   int index = findEpisode(episodes, count, id);
 
   if (index == -1)
-  {
-    cout << "Episode not found.\n";
-    return;
-  }
+    throw EpisodeException("Episode not found.");
 
   cout << "\nCurrent details:\n";
   show(episodes[index]);
@@ -748,6 +828,7 @@ void updateEpisode(Episode *episodes[], int count)
     delete episodes[index];
     episodes[index] = updated;
     cout << "Episode updated successfully.\n";
+    addHistory("Updated an episode");
   }
   else
   {
@@ -756,7 +837,7 @@ void updateEpisode(Episode *episodes[], int count)
   }
 }
 
-void deleteEpisode(Episode *episodes[], int &count)
+void deleteEpisode(vector<Episode *> &episodes, int &count)
 {
   int id;
   cout << "Enter Episode ID to delete: ";
@@ -772,10 +853,7 @@ void deleteEpisode(Episode *episodes[], int &count)
   int index = findEpisode(episodes, count, id);
 
   if (index == -1)
-  {
-    cout << "Episode not found.\n";
-    return;
-  }
+    throw EpisodeException("Episode not found.");
 
   cout << "\nSelected episode:\n";
   show(episodes[index]);
@@ -795,20 +873,18 @@ void deleteEpisode(Episode *episodes[], int &count)
   for (int i = index; i < count - 1; i++)
     episodes[i] = episodes[i + 1];
 
-  episodes[count - 1] = nullptr;
+  episodes.pop_back();
   count--;
 
   if (saveAll(episodes, count))
   {
     delete removed;
     cout << "Episode deleted successfully.\n";
+    addHistory("Deleted an episode");
   }
   else
   {
-    for (int i = count; i > index; i--)
-      episodes[i] = episodes[i - 1];
-
-    episodes[index] = removed;
+    episodes.insert(episodes.begin() + index, removed);
     count++;
     cout << "Delete failed. Original episode restored.\n";
   }
@@ -837,7 +913,7 @@ void filePointerInformation()
   file.close();
 }
 
-void demonstrateOperators(Episode *episodes[], int count)
+void demonstrateOperators(vector<Episode *> &episodes, int count)
 {
   if (count == 0)
   {
@@ -868,15 +944,226 @@ void demonstrateOperators(Episode *episodes[], int count)
        << converted.getId() << "\n";
 }
 
-int main()
+
+template <typename T>
+void sortEpisodes(vector<T *> &episodes)
 {
-  Episode *episodes[MAX_EPISODES] = {nullptr};
-  int count = 0;
-  int choice;
+  sort(episodes.begin(), episodes.end(),
+       [](T *first, T *second)
+       {
+         return *first < *second;
+       });
+}
+
+bool copyBinaryFile(const char *sourceName, const char *destinationName)
+{
+  ifstream source(sourceName, ios::binary);
+  if (!source.is_open())
+    return false;
+
+  ofstream destination(destinationName, ios::binary | ios::trunc);
+  if (!destination.is_open())
+    return false;
+
+  destination << source.rdbuf();
+  bool success = source.good() || source.eof();
+  success = success && static_cast<bool>(destination);
+  source.close();
+  destination.close();
+  return success;
+}
+
+bool validCA3File(const char *fileName)
+{
+  ifstream file(fileName, ios::binary);
+  if (!file.is_open())
+    return false;
+
+  FileHeader header;
+  file.read((char *)&header, sizeof(header));
+
+  if (!file || strncmp(header.magic, "PRODCA3", 7) != 0 ||
+      header.version != 1 || header.count < 0 ||
+      header.count > MAX_EPISODES)
+    return false;
+
+  for (int i = 0; i < header.count; i++)
+  {
+    DiskEpisode record;
+    if (!file.read((char *)&record, sizeof(record)))
+      return false;
+  }
+
+  return true;
+}
+
+void createBackup()
+{
+  if (!validCA3File(DATA_FILE))
+    throw EpisodeException("Current CA3 data file is missing or invalid.");
+
+  if (!copyBinaryFile(DATA_FILE, BACKUP_FILE))
+    throw EpisodeException("Could not create the binary backup.");
+
+  cout << "Backup created: " << BACKUP_FILE << "\n";
+  addHistory("Created binary backup");
+}
+
+void restoreBackup(vector<Episode *> &episodes, int &count)
+{
+  if (!validCA3File(BACKUP_FILE))
+    throw EpisodeException("Backup file is missing or invalid.");
+
+  char confirm;
+  cout << "Restore backup and replace current data? (Y/N): ";
+  cin >> confirm;
+
+  if (confirm != 'Y' && confirm != 'y')
+  {
+    cout << "Restore cancelled.\n";
+    return;
+  }
+
+  const char TEMP_FILE[] = "episodes_ca4_restore.tmp";
+
+  if (!copyBinaryFile(BACKUP_FILE, TEMP_FILE))
+    throw EpisodeException("Could not prepare the restore file.");
+
+  if (!validCA3File(TEMP_FILE))
+  {
+    remove(TEMP_FILE);
+    throw EpisodeException("Backup validation failed. Current data was not changed.");
+  }
+
+  if (rename(TEMP_FILE, DATA_FILE) != 0)
+  {
+    remove(TEMP_FILE);
+    throw EpisodeException("Restore file could not be renamed. Current data was retained.");
+  }
+
+  for (size_t i = 0; i < episodes.size(); i++)
+    delete episodes[i];
+
+  episodes.clear();
+  count = 0;
 
   if (!loadCurrent(episodes, count))
+    throw EpisodeException("Backup was restored, but records could not be reloaded.");
+
+  Episode::setCount(count);
+  cout << "Backup restored successfully.\n";
+  addHistory("Restored binary backup");
+}
+
+string csvField(const string &value)
+{
+  string result = "\"";
+  for (size_t i = 0; i < value.size(); i++)
   {
-    importLegacy(episodes, count);
+    if (value[i] == '"')
+      result += "\"\"";
+    else
+      result += value[i];
+  }
+  result += "\"";
+  return result;
+}
+
+void exportCSV(const vector<Episode *> &episodes)
+{
+  ofstream file(CSV_FILE);
+  if (!file.is_open())
+    throw EpisodeException("Could not open the CSV export file.");
+
+  file << "ID,Title,Host,Guest,Duration,Status,Format,Audio Bitrate,Video Resolution\n";
+
+  for (size_t i = 0; i < episodes.size(); i++)
+  {
+    Episode *e = episodes[i];
+    file << e->getId() << ","
+         << csvField(e->getTitle()) << ","
+         << csvField(e->getHost()) << ","
+         << csvField(e->getGuest()) << ","
+         << e->getDuration() << ","
+         << (e->getStatus() == 'P' ? "Pending" : "Completed") << ","
+         << (e->getType() == 'A' ? "Audio" : "Video") << ",";
+
+    if (e->getType() == 'A')
+      file << e->getExtraNumber() << ",";
+    else
+      file << "," << csvField(e->getExtraText());
+
+    file << "\n";
+  }
+
+  if (!file)
+    throw EpisodeException("An error occurred while writing the CSV file.");
+
+  file.close();
+  cout << "CSV exported successfully: " << CSV_FILE << "\n";
+  addHistory("Exported episode data to CSV");
+}
+
+void showSTLReports(vector<Episode *> &episodes)
+{
+  if (episodes.empty())
+  {
+    cout << "No episodes available for STL operations.\n";
+    return;
+  }
+
+  sortEpisodes(episodes);
+  cout << "\nEpisodes sorted by duration (shortest first):\n";
+  displayAll(episodes, static_cast<int>(episodes.size()));
+
+  int pending = countMatching(
+      episodes, [](Episode *e)
+      {
+        return !(*e);
+      });
+
+  int completed = countMatching(
+      episodes, [](Episode *e)
+      {
+        return e->getStatus() == 'C';
+      });
+
+  cout << "Pending episodes: " << pending << "\n";
+  cout << "Completed episodes: " << completed << "\n";
+  addHistory("Sorted episodes and displayed STL counts");
+}
+
+void displayActivityHistory()
+{
+  if (activityHistory.empty())
+  {
+    cout << "No activity recorded yet.\n";
+    return;
+  }
+
+  cout << "\nRecent activity (list):\n";
+  for (list<string>::const_iterator it = activityHistory.begin();
+       it != activityHistory.end(); ++it)
+    cout << "- " << *it << "\n";
+
+  cout << "\nSession record (class template):\n";
+  sessionNotes.display();
+}
+
+int main()
+{
+  vector<Episode *> episodes;
+  int count = 0;
+  int choice = 0;
+
+  try
+  {
+    if (!loadCurrent(episodes, count))
+      importLegacy(episodes, count);
+  }
+  catch (const exception &error)
+  {
+    cout << "Startup error: " << error.what() << "\n";
   }
 
   Episode::setCount(count);
@@ -891,7 +1178,12 @@ int main()
     cout << "5. Delete Episode\n";
     cout << "6. Demonstrate Operators and Type Conversion\n";
     cout << "7. File Pointer Information\n";
-    cout << "8. Exit\n";
+    cout << "8. Sort Episodes and Count Status (STL)\n";
+    cout << "9. Create Backup\n";
+    cout << "10. Restore Backup\n";
+    cout << "11. Export Episodes to CSV\n";
+    cout << "12. Display Activity History\n";
+    cout << "13. Exit\n";
     cout << "Enter your choice: ";
 
     if (!(cin >> choice))
@@ -902,50 +1194,82 @@ int main()
       continue;
     }
 
-    switch (choice)
+    try
     {
-    case 1:
-      addEpisode(episodes, count);
-      Episode::setCount(count);
-      break;
+      switch (choice)
+      {
+      case 1:
+        addEpisode(episodes, count);
+        Episode::setCount(count);
+        break;
 
-    case 2:
-      displayAll(episodes, count);
-      break;
+      case 2:
+        displayAll(episodes, count);
+        break;
 
-    case 3:
-      searchEpisode(episodes, count);
-      break;
+      case 3:
+        searchEpisode(episodes, count);
+        break;
 
-    case 4:
-      updateEpisode(episodes, count);
-      break;
+      case 4:
+        updateEpisode(episodes, count);
+        break;
 
-    case 5:
-      deleteEpisode(episodes, count);
-      Episode::setCount(count);
-      break;
+      case 5:
+        deleteEpisode(episodes, count);
+        Episode::setCount(count);
+        break;
 
-    case 6:
-      demonstrateOperators(episodes, count);
-      break;
+      case 6:
+        demonstrateOperators(episodes, count);
+        break;
 
-    case 7:
-      filePointerInformation();
-      break;
+      case 7:
+        filePointerInformation();
+        break;
 
-    case 8:
-      cout << "Exiting program...\n";
-      break;
+      case 8:
+        showSTLReports(episodes);
+        break;
 
-    default:
-      cout << "Invalid choice.\n";
+      case 9:
+        createBackup();
+        break;
+
+      case 10:
+        restoreBackup(episodes, count);
+        break;
+
+      case 11:
+        exportCSV(episodes);
+        break;
+
+      case 12:
+        displayActivityHistory();
+        break;
+
+      case 13:
+        cout << "Exiting program...\n";
+        break;
+
+      default:
+        throw EpisodeException("Invalid menu choice. Select 1 to 13.");
+      }
+    }
+    catch (const EpisodeException &error)
+    {
+      cout << "Project error: " << error.what() << "\n";
+    }
+    catch (const exception &error)
+    {
+      cout << "Unexpected error: " << error.what() << "\n";
     }
 
-  } while (choice != 8);
+  } while (choice != 13);
 
-  for (int i = 0; i < count; i++)
+  for (size_t i = 0; i < episodes.size(); i++)
     delete episodes[i];
 
+  episodes.clear();
   return 0;
 }

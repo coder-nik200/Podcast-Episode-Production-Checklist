@@ -15,6 +15,9 @@ Release/
 main
 episodes.dat
 episodes_ca3.dat
+episodes_ca4_backup.dat
+episodes_export.csv
+.DS_Store
 # Or ignore all .dat files if none of them are source data:
 # *.dat
 *.pdb
